@@ -3,7 +3,6 @@ import { z } from "zod";
 import {
   publish,
   publishExpectingReply,
-  pollReply,
   checkReply,
   validateChoiceOptions,
   MIN_CHOICE_OPTIONS,
@@ -13,7 +12,7 @@ import {
   type ReplyKind,
   type ReplyOutcome,
 } from "./publish.js";
-import { waitForMessage } from "./subscribe.js";
+import { waitForMessage, waitForReply } from "./subscribe.js";
 
 /** Default overall time to wait for a human reply before giving up. */
 const DEFAULT_REPLY_TIMEOUT_SECONDS = 120;
@@ -237,17 +236,17 @@ export function createServer(cfg: BliprConfig): McpServer {
           .describe(`How long to block waiting for the answer before giving up. Defaults to ${DEFAULT_REPLY_TIMEOUT_SECONDS}s. Some MCP clients cancel a long tool call before this elapses.`),
       }),
     },
-    async ({ message, title, topic, priority, tags, markdown, options, open_question, timeout_seconds }) => {
+    async ({ message, title, topic, priority, tags, markdown, options, open_question, timeout_seconds }, extra) => {
       try {
         const { reply, choices } = askKind(options, open_question);
         const { topic: sent, id } = await publishExpectingReply(
           { message, title, topic, priority: priority ?? 4, tags, markdown, reply, options: choices },
           cfg
         );
-        const outcome = await pollReply(
+        const outcome = await waitForReply(
           sent,
           id,
-          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS },
+          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS, signal: extra.signal },
           cfg
         );
         const result = askResult(outcome, id, sent);
@@ -291,16 +290,16 @@ export function createServer(cfg: BliprConfig): McpServer {
           .describe(`How long to block waiting for the acknowledgement before giving up. Defaults to ${DEFAULT_REPLY_TIMEOUT_SECONDS}s. Some MCP clients cancel a long tool call early.`),
       }),
     },
-    async ({ message, title, topic, priority, tags, markdown, timeout_seconds }) => {
+    async ({ message, title, topic, priority, tags, markdown, timeout_seconds }, extra) => {
       try {
         const { topic: sent, id } = await publishExpectingReply(
           { message, title, topic, priority: priority ?? 4, tags, markdown, reply: "ack" },
           cfg
         );
-        const outcome = await pollReply(
+        const outcome = await waitForReply(
           sent,
           id,
-          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS },
+          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS, signal: extra.signal },
           cfg
         );
         const result =
@@ -341,7 +340,7 @@ export function createServer(cfg: BliprConfig): McpServer {
           .describe("Seconds to wait for an answer (0 = instant check; default 0)."),
       }),
     },
-    async ({ message_id, topic, wait_seconds }) => {
+    async ({ message_id, topic, wait_seconds }, extra) => {
       try {
         const t = (topic ?? cfg.defaultTopic ?? "").trim();
         if (!t) {
@@ -351,10 +350,9 @@ export function createServer(cfg: BliprConfig): McpServer {
           );
         }
         const wait = wait_seconds ?? 0;
-        // A wait longer than one server long-poll is spread over several requests.
         const outcome =
           wait > 0
-            ? await pollReply(t, message_id, { timeoutSeconds: wait }, cfg)
+            ? await waitForReply(t, message_id, { timeoutSeconds: wait, signal: extra.signal }, cfg)
             : await checkReply(t, message_id, 0, cfg);
         const result =
           outcome.status === "answered"

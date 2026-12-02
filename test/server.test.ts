@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/server.js";
 import type { BliprConfig } from "../src/publish.js";
-import { authOf, bodyOf, calls, installFetch, jsonRes } from "./helpers.js";
+import { authOf, bodyOf, calls, installFetch, jsonRes, sseRes } from "./helpers.js";
 
 /** Link a Client to a fresh server over an in-memory transport pair. */
 async function connect(cfg: BliprConfig): Promise<Client> {
@@ -96,13 +96,14 @@ describe("MCP server", () => {
   });
 
   /**
-   * Route the two-step reply flow: the publish POST returns the message id,
-   * the reply GET returns whatever `replyBody` we want for the case.
+   * Route the reply flow: the publish POST returns the message id, the topic
+   * stream opens and carries `frames`, and the reply GET returns `replyBody`.
    */
-  function mockReplyFlow(replyBody: unknown, id = "abc123def456") {
-    installFetch(async (_url, init) => {
+  function mockReplyFlow(replyBody: unknown, id = "abc123def456", frames: unknown[] = []) {
+    installFetch(async (url, init) => {
       const method = init.method ?? "GET";
       if (method === "POST") return jsonRes({ id, expected_reply: "binary", topic: "demo" });
+      if (url.includes("/sse")) return sseRes([{ event: "open", replies: true }, ...frames], init.signal);
       return jsonRes(replyBody); // the reply GET
     });
   }
@@ -122,10 +123,9 @@ describe("MCP server", () => {
     // First call is the publish POST carrying reply:binary.
     expect(calls()[0][0]).toBe("https://blipr.dev/blip/demo");
     expect(bodyOf(0)).toMatchObject({ message: "delete prod?", reply: "binary" });
-    // Second call is the long-poll GET against the returned id.
-    expect(calls()[1][0]).toMatch(
-      /^https:\/\/blipr\.dev\/blip\/demo\/abc123def456\/reply\?wait=\d+$/
-    );
+    // Then the topic stream, and one read of the stored answer once it opens.
+    expect(calls()[1][0]).toBe("https://blipr.dev/blip/demo/sse?replies=1");
+    expect(calls()[2][0]).toBe("https://blipr.dev/blip/demo/abc123def456/reply?wait=0");
   });
 
   it("ask forwards markdown as the X-Markdown header on the publish", async () => {
@@ -161,16 +161,25 @@ describe("MCP server", () => {
     });
   });
 
-  it("ask surfaces isError (never approval) when the reply poll fails", async () => {
+  it("ask returns the answer that arrives on the stream", async () => {
+    const reply = { event: "reply", topic: "demo", message_id: "abc123def456", value: "yes", replied_at: 1700000007 };
+    const other = { ...reply, message_id: "someone-else", value: "no" };
+    mockReplyFlow({ status: "pending" }, "abc123def456", [other, reply]);
+    const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
+    const res = await callTool(client, "ask", { message: "delete prod?", timeout_seconds: 5 });
+    expect(jsonOf(res)).toEqual({ responded: true, value: "yes", message_id: "abc123def456", topic: "demo" });
+  });
+
+  it("ask surfaces isError when the wait is refused", async () => {
     installFetch(async (_url, init) => {
       const method = init.method ?? "GET";
       if (method === "POST") return jsonRes({ id: "id1", expected_reply: "binary", topic: "demo" });
-      return new Response("boom", { status: 500, statusText: "Internal Server Error" }); // reply GET fails
+      return jsonRes({ error: "Topic not found" }, 404);
     });
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "ask", { message: "proceed?", timeout_seconds: 5 });
     expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/500/);
+    expect(textOf(res)).toMatch(/404/);
   });
 
   it("ask surfaces isError when the publish itself fails (no question, no approval)", async () => {
@@ -343,14 +352,20 @@ describe("MCP server", () => {
     expect(jsonOf(res)).toEqual({ responded: true, value: typed, replied_at: 1700000100 });
   });
 
-  it("check_reply waits as long as asked, across several requests", async () => {
-    mockFetch(200, "OK", JSON.stringify({ status: "timeout" }));
+  it("check_reply with wait_seconds returns the answer that arrives on the stream", async () => {
+    const reply = { event: "reply", topic: "demo", message_id: "abc123def456", value: "ack", replied_at: 1700000101 };
+    mockReplyFlow({ status: "pending" }, "abc123def456", [reply]);
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "check_reply", { message_id: "abc123def456", wait_seconds: 700 });
+    expect(jsonOf(res)).toEqual({ responded: true, value: "ack", replied_at: 1700000101 });
+    expect(calls()[0][0]).toBe("https://blipr.dev/blip/demo/sse?replies=1");
+  });
+
+  it("check_reply with wait_seconds stops when the time is up", async () => {
+    mockReplyFlow({ status: "pending" });
+    const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
+    const res = await callTool(client, "check_reply", { message_id: "abc123def456", wait_seconds: 1 });
     expect(jsonOf(res)).toEqual({ responded: false });
-    const waits = calls().map((c) => Number(new URL(c[0]).searchParams.get("wait")));
-    expect(waits.length).toBeGreaterThan(1);
-    expect(waits.reduce((sum, w) => sum + w, 0)).toBe(700);
   });
 
   it("check_reply reports not-responded when there is no answer yet", async () => {
@@ -359,21 +374,6 @@ describe("MCP server", () => {
     const res = await callTool(client, "check_reply", { message_id: "abc123def456" });
     expect(jsonOf(res)).toEqual({ responded: false });
   });
-
-  /** An event-stream response carrying the given frames, then left open. */
-  function sseRes(frames: unknown[], signal: AbortSignal): Response {
-    const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("");
-    const body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(new TextEncoder().encode(text));
-        // Like a real fetch body, the stream fails when the request is aborted.
-        signal.addEventListener("abort", () => {
-          controller.error(new Error("aborted"));
-        });
-      },
-    });
-    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
-  }
 
   it("wait_for_message returns the next message from the topic stream", async () => {
     const message = { id: "m1", event: "message", topic: "demo", message: "build done", cursor: 7 };
