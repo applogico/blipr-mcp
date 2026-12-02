@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   publish,
   publishExpectingReply,
-  pollReply,
   checkReply,
   validateChoiceOptions,
   type BliprConfig,
@@ -138,91 +137,6 @@ describe("publishExpectingReply", () => {
   });
 });
 
-describe("pollReply", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("returns the answer when the reply GET reports answered", async () => {
-    mockFetch(async () => jsonRes({ status: "answered", value: "yes", replied_at: 1700000000 }));
-    const outcome = await pollReply("ops", "abc123def456", { timeoutSeconds: 5 }, cfg);
-    expect(outcome).toEqual({ status: "answered", value: "yes", repliedAt: 1700000000 });
-    expect(calls()[0][0]).toMatch(
-      /^https:\/\/blipr\.dev\/blip\/ops\/abc123def456\/reply\?wait=\d+$/
-    );
-  });
-
-  it("keeps polling past a 'timeout' response, then answers", async () => {
-    let n = 0;
-    mockFetch(async () => {
-      n += 1;
-      return n === 1
-        ? jsonRes({ status: "timeout" })
-        : jsonRes({ status: "answered", value: "no", replied_at: 1700000001 });
-    });
-    const outcome = await pollReply("ops", "id1", { timeoutSeconds: 10, waitSeconds: 1 }, cfg);
-    expect(outcome).toEqual({ status: "answered", value: "no", repliedAt: 1700000001 });
-    expect(n).toBe(2);
-  });
-
-  it("gives up with timeout once the overall deadline passes", async () => {
-    mockFetch(async () => jsonRes({ status: "timeout" }));
-    const outcome = await pollReply("ops", "id1", { timeoutSeconds: 0 }, cfg);
-    expect(outcome).toEqual({ status: "timeout" });
-    // deadline already passed → no request made
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it("throws (fail-closed) on a non-2xx reply poll — e.g. 404 after the message is pruned", async () => {
-    mockFetch(async () => new Response("gone", { status: 404, statusText: "Not Found" }));
-    await expect(pollReply("ops", "id1", { timeoutSeconds: 5 }, cfg)).rejects.toThrow(
-      /reply poll returned 404/
-    );
-  });
-
-  it("throws (fail-closed) on a network error during polling — never reports an answer", async () => {
-    mockFetch(async () => {
-      throw new Error("ECONNRESET");
-    });
-    await expect(pollReply("ops", "id1", { timeoutSeconds: 5 }, cfg)).rejects.toThrow(
-      /Could not reach Blipr/
-    );
-  });
-
-  it("polls each slice until the budget is exhausted, then gives up with timeout", async () => {
-    mockFetch(async () => jsonRes({ status: "timeout" }));
-    const outcome = await pollReply("ops", "id1", { timeoutSeconds: 3, waitSeconds: 1 }, cfg);
-    expect(outcome).toEqual({ status: "timeout" });
-    expect(calls().length).toBe(3); // three 1-second slices, then give up
-  });
-
-  it("never invents an answer from a malformed 'answered' (missing value)", async () => {
-    mockFetch(async () => jsonRes({ status: "answered" })); // no value field
-    const outcome = await pollReply("ops", "id1", { timeoutSeconds: 2, waitSeconds: 1 }, cfg);
-    expect(outcome).toEqual({ status: "timeout" });
-    expect(calls().length).toBe(2);
-  });
-
-  it("aborts a hung request and counts it as a no-reply slice (never an answer)", async () => {
-    vi.useFakeTimers();
-    // a fetch that never resolves on its own — only its abort signal ends it
-    mockFetch(
-      (_url, init) =>
-        new Promise<Response>((_resolve, reject) => {
-          init.signal.addEventListener("abort", () => {
-            const e = new Error("aborted");
-            e.name = "AbortError";
-            reject(e);
-          });
-        })
-    );
-    const p = pollReply("ops", "id1", { timeoutSeconds: 2, waitSeconds: 1 }, cfg);
-    await vi.advanceTimersByTimeAsync(6000); // slice 1 deadline: wait(1s) + slack(5s)
-    await vi.advanceTimersByTimeAsync(6000); // slice 2 deadline
-    await expect(p).resolves.toEqual({ status: "timeout" });
-    expect(calls().length).toBe(2);
-    vi.useRealTimers();
-  });
-});
-
 describe("checkReply (single-shot resume)", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -270,14 +184,6 @@ describe("bearer token", () => {
     mockFetch(async () => jsonRes({ id: "abc123def456", expected_reply: "binary" }));
     await publishExpectingReply({ message: "m", topic: "t", reply: "binary" }, tokenCfg);
     expect(authOf()).toBe(`Bearer ${TOKEN}`);
-  });
-
-  it("sends Authorization on every reply long-poll slice", async () => {
-    mockFetch(async () => jsonRes({ status: "timeout" }));
-    await pollReply("ops", "id1", { timeoutSeconds: 2, waitSeconds: 1 }, tokenCfg);
-    expect(calls().length).toBe(2);
-    expect(authOf(0)).toBe(`Bearer ${TOKEN}`);
-    expect(authOf(1)).toBe(`Bearer ${TOKEN}`);
   });
 
   it("sends Authorization on a single-shot reply check, and none without a token", async () => {
@@ -334,28 +240,6 @@ describe("namespaced @handle/topic URLs", () => {
     mockFetch(ok);
     await publish({ message: "m", topic: "a/b" }, cfg);
     expect(calls()[0][0]).toBe("https://blipr.dev/blip/a%2Fb");
-  });
-
-  it("publishes then polls the reply on a namespaced topic, authorized throughout", async () => {
-    let n = 0;
-    mockFetch(async () => {
-      n += 1;
-      return n === 1
-        ? jsonRes({ id: "abc123def456", expected_reply: "binary" })
-        : jsonRes({ status: "answered", value: "yes", replied_at: 1700000000 });
-    });
-    const { topic, id } = await publishExpectingReply(
-      { message: "ship it?", topic: "@alice/alerts", reply: "binary" },
-      tokenCfg
-    );
-    const outcome = await pollReply(topic, id, { timeoutSeconds: 5 }, tokenCfg);
-    expect(outcome).toEqual({ status: "answered", value: "yes", repliedAt: 1700000000 });
-    expect(calls()[0][0]).toBe("https://blipr.dev/blip/%40alice/alerts");
-    expect(calls()[1][0]).toMatch(
-      /^https:\/\/blipr\.dev\/blip\/%40alice\/alerts\/abc123def456\/reply\?wait=\d+$/
-    );
-    expect(authOf(0)).toBe(`Bearer ${TOKEN}`);
-    expect(authOf(1)).toBe(`Bearer ${TOKEN}`);
   });
 });
 

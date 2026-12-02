@@ -134,9 +134,9 @@ with the returned `message_id` picks it up.
 
 Under the hood it publishes with `reply: "binary"` (`reply: "choice"` with
 `options`, `reply: "text"` with `open_question`), captures the message `id`
-from the publish response, then long-polls
-`GET /blip/<topic>/<id>/reply?wait=…` until you answer or the timeout
-budget runs out.
+from the publish response, then listens on the topic's stream
+(`GET /blip/<topic>/sse?replies=1`) until your answer arrives or the timeout
+runs out.
 
 ### `request_ack`: acknowledgement (blocks)
 

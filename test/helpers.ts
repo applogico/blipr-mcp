@@ -36,3 +36,18 @@ export function jsonRes(obj: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+/** An event-stream response carrying the given frames, then left open until the request is aborted. */
+export function sseRes(frames: unknown[], signal: AbortSignal): Response {
+  const text = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("");
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(text));
+      // Like a real fetch body, the stream fails when the request is aborted.
+      signal.addEventListener("abort", () => {
+        controller.error(new Error("aborted"));
+      });
+    },
+  });
+  return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+}

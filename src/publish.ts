@@ -200,7 +200,7 @@ export async function publish(
 /**
  * Publish a message that asks the human for a reply and return the parsed
  * response, including the server-assigned message `id`. The caller then
- * long-polls {@link pollReply} with that id to wait for the answer.
+ * waits for the answer to that id.
  */
 export async function publishExpectingReply(
   opts: PublishOpts & { reply: ReplyKind },
@@ -232,13 +232,6 @@ export async function publishExpectingReply(
 export type ReplyOutcome =
   | { status: "answered"; value: string; repliedAt?: number }
   | { status: "timeout" };
-
-export interface PollOpts {
-  /** Overall seconds to wait for a human reply before giving up. */
-  timeoutSeconds: number;
-  /** Per-request long-poll cap, in seconds. Server caps at ~300; default 30. */
-  waitSeconds?: number;
-}
 
 /** Build the reply endpoint base URL for a topic + message id. */
 function replyUrlFor(
@@ -299,32 +292,6 @@ async function pollOnce(
     };
   }
   return null; // "pending" / "timeout" / malformed → nothing yet
-}
-
-/**
- * Long-poll the reply endpoint in a loop until the human answers or the overall
- * timeout budget is exhausted. Each request blocks server-side for up to `wait`
- * seconds; "nothing yet" spends that slice and we poll again. Network/HTTP errors
- * throw (fail closed) — a non-answer is never reported as an answer.
- */
-export async function pollReply(
-  topic: string,
-  messageId: string,
-  opts: PollOpts,
-  cfg: BliprConfig,
-): Promise<ReplyOutcome> {
-  const { base, replyUrl } = replyUrlFor(topic, messageId, cfg);
-  const perRequestWait = Math.max(1, opts.waitSeconds ?? 30);
-  let remaining = opts.timeoutSeconds;
-
-  while (remaining > 0) {
-    // Never request more than the server's accepted cap, nor more than is left.
-    const wait = Math.min(perRequestWait, remaining, SERVER_WAIT_CAP_SECONDS);
-    const outcome = await pollOnce(replyUrl, wait, base, cfg);
-    if (outcome) return outcome;
-    remaining -= wait;
-  }
-  return { status: "timeout" };
 }
 
 /**
