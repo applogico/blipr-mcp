@@ -116,6 +116,7 @@ describe("MCP server", () => {
     expect(jsonOf(res)).toEqual({
       responded: true,
       value: "yes",
+      replied_at: 1700000000,
       message_id: "abc123def456",
       topic: "demo",
     });
@@ -156,6 +157,7 @@ describe("MCP server", () => {
     expect(jsonOf(res)).toEqual({
       responded: true,
       value: "no",
+      replied_at: 1700000005,
       message_id: "abc123def456",
       topic: "demo",
     });
@@ -167,7 +169,34 @@ describe("MCP server", () => {
     mockReplyFlow({ status: "pending" }, "abc123def456", [other, reply]);
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "ask", { message: "delete prod?", timeout_seconds: 5 });
-    expect(jsonOf(res)).toEqual({ responded: true, value: "yes", message_id: "abc123def456", topic: "demo" });
+    expect(jsonOf(res)).toEqual({
+      responded: true,
+      value: "yes",
+      replied_at: 1700000007,
+      message_id: "abc123def456",
+      topic: "demo",
+    });
+  });
+
+  it("ask without timeout_seconds keeps waiting until the answer arrives", async () => {
+    const reply = { event: "reply", topic: "demo", message_id: "abc123def456", value: "yes", replied_at: 1700000008 };
+    const frame = (f: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(f)}\n\n`);
+    installFetch(async (url, init) => {
+      if ((init.method ?? "GET") === "POST") return jsonRes({ id: "abc123def456", expected_reply: "binary", topic: "demo" });
+      if (!url.includes("/sse")) return jsonRes({ status: "pending" });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(frame({ event: "open", replies: true }));
+          setTimeout(() => {
+            controller.enqueue(frame(reply));
+          }, 300);
+        },
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    });
+    const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
+    const res = await callTool(client, "ask", { message: "delete prod?" });
+    expect(jsonOf(res)).toMatchObject({ responded: true, value: "yes" });
   });
 
   it("ask surfaces isError when the wait is refused", async () => {
@@ -201,6 +230,7 @@ describe("MCP server", () => {
     expect(jsonOf(res)).toEqual({
       responded: true,
       value: "Hold",
+      replied_at: 1700000010,
       message_id: "abc123def456",
       topic: "demo",
     });
@@ -261,6 +291,7 @@ describe("MCP server", () => {
     expect(jsonOf(res)).toEqual({
       responded: true,
       value: "Use the staging bucket",
+      replied_at: 1700000020,
       message_id: "abc123def456",
       topic: "demo",
     });
@@ -311,6 +342,7 @@ describe("MCP server", () => {
     expect(res.isError ?? false).toBe(false);
     expect(jsonOf(res)).toEqual({
       responded: true,
+      value: "ack",
       replied_at: 1700000042,
       message_id: "abc123def456",
       topic: "demo",
@@ -339,6 +371,8 @@ describe("MCP server", () => {
       responded: true,
       value: "yes",
       replied_at: 1700000099,
+      message_id: "abc123def456",
+      topic: "demo",
     });
     // a single instant GET (wait=0), no publish
     expect(calls()[0][0]).toBe("https://blipr.dev/blip/demo/abc123def456/reply?wait=0");
@@ -349,7 +383,13 @@ describe("MCP server", () => {
     mockFetch(200, "OK", JSON.stringify({ status: "answered", value: typed, replied_at: 1700000100 }));
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "check_reply", { message_id: "abc123def456" });
-    expect(jsonOf(res)).toEqual({ responded: true, value: typed, replied_at: 1700000100 });
+    expect(jsonOf(res)).toEqual({
+      responded: true,
+      value: typed,
+      replied_at: 1700000100,
+      message_id: "abc123def456",
+      topic: "demo",
+    });
   });
 
   it("check_reply with wait_seconds returns the answer that arrives on the stream", async () => {
@@ -357,7 +397,13 @@ describe("MCP server", () => {
     mockReplyFlow({ status: "pending" }, "abc123def456", [reply]);
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "check_reply", { message_id: "abc123def456", wait_seconds: 700 });
-    expect(jsonOf(res)).toEqual({ responded: true, value: "ack", replied_at: 1700000101 });
+    expect(jsonOf(res)).toEqual({
+      responded: true,
+      value: "ack",
+      replied_at: 1700000101,
+      message_id: "abc123def456",
+      topic: "demo",
+    });
     expect(calls()[0][0]).toBe("https://blipr.dev/blip/demo/sse?replies=1");
   });
 
@@ -365,14 +411,14 @@ describe("MCP server", () => {
     mockReplyFlow({ status: "pending" });
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "check_reply", { message_id: "abc123def456", wait_seconds: 1 });
-    expect(jsonOf(res)).toEqual({ responded: false });
+    expect(jsonOf(res)).toEqual({ responded: false, reason: "timeout", message_id: "abc123def456", topic: "demo" });
   });
 
   it("check_reply reports not-responded when there is no answer yet", async () => {
     mockFetch(200, "OK", JSON.stringify({ status: "pending" }));
     const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
     const res = await callTool(client, "check_reply", { message_id: "abc123def456" });
-    expect(jsonOf(res)).toEqual({ responded: false });
+    expect(jsonOf(res)).toEqual({ responded: false, message_id: "abc123def456", topic: "demo" });
   });
 
   it("wait_for_message returns the next message from the topic stream", async () => {
