@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/applogico/blipr-mcp/compare/v2.0.0...v2.0.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 ([#74](https://github.com/applogico/blipr-mcp/issues/74)) ([c351d6f](https://github.com/applogico/blipr-mcp/commit/c351d6fd6007a915a65bc6372429034875ed6f96))
+
 ## [2.0.0](https://github.com/applogico/blipr-mcp/compare/v1.0.1...v2.0.0) (2026-12-02)
 
 
