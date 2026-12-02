@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.0](https://github.com/applogico/blipr-mcp/compare/v1.0.1...v2.0.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* one result for the reply tools, and no default time limit ([#78](https://github.com/applogico/blipr-mcp/issues/78))
+
+### Features
+
+* one result for the reply tools, and no default time limit ([#78](https://github.com/applogico/blipr-mcp/issues/78)) ([34761c6](https://github.com/applogico/blipr-mcp/commit/34761c6f52c6e9ebc4803ee4228440fd512f09e1))
+
 ## [1.0.1](https://github.com/applogico/blipr-mcp/compare/v1.0.0...v1.0.1) (2026-12-02)
 
 
