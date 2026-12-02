@@ -130,7 +130,7 @@ const toolInput = <T extends z.ZodRawShape>(shape: T) =>
   z.object(shape).meta({ additionalProperties: false });
 
 export function createServer(cfg: BliprConfig): McpServer {
-  const server = new McpServer({ name: "blipr", version: "0.7.1" }); // x-release-please-version
+  const server = new McpServer({ name: "blipr", version: "1.0.0" }); // x-release-please-version
 
   server.registerTool(
     "send_message",

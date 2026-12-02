@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/applogico/blipr-mcp/compare/v0.7.1...v1.0.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* the ask result no longer has an approved field; read value instead.
+
+### Features
+
+* open questions, and tools that only carry the message ([#71](https://github.com/applogico/blipr-mcp/issues/71)) ([0205b91](https://github.com/applogico/blipr-mcp/commit/0205b9194c8ed1b51d982fed558a690d70dd53f8))
+
 ## [0.7.1](https://github.com/applogico/blipr-mcp/compare/v0.7.0...v0.7.1) (2026-11-22)
 
 
