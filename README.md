@@ -125,7 +125,7 @@ until you answer**, then return the answer.
 Every kind of question is free on every plan; an answer counts toward your
 daily replies.
 
-Returns `{ responded: true, value, message_id, topic }`. `value` is `"yes"` or
+Returns `{ responded: true, value, replied_at, message_id, topic }`. `value` is `"yes"` or
 `"no"`, the option you tapped exactly as sent, or the text you typed (one line
 of at most 120 characters). With no answer in time it returns
 `{ responded: false, reason: "timeout", message_id, topic }`. After a timeout
@@ -144,17 +144,18 @@ Send a message with an **Acknowledge** button and **block until you tap it**.
 Same parameters as `ask` except `options` and `open_question`; publishes with
 `reply: "ack"`.
 
-Returns `{ responded, message_id, topic }` plus `replied_at` when acked, or
-`{ responded: false, reason: "timeout", … }`. After a timeout, `check_reply`
-with the returned `message_id` picks up a later ack.
+Returns `{ responded: true, value: "ack", replied_at, message_id, topic }`, or
+`{ responded: false, reason: "timeout", message_id, topic }`. After a timeout,
+`check_reply` with the returned `message_id` picks up a later ack.
 
 ### `check_reply`: look up an earlier ask or request_ack
 
 Look up whether you've replied to an earlier `ask` or `request_ack`, including
 one that timed out or that your MCP client cancelled. Takes the `message_id`
 (and `topic`) it returned; non-blocking by default, or set `wait_seconds` to
-wait for an answer. Returns `{ responded, value?, replied_at? }` (`value` is
-`"yes"` / `"no"` / `"ack"`, the chosen option, or the text you typed).
+wait for an answer. Returns `{ responded: true, value, replied_at, message_id, topic }`
+(`value` is `"yes"` / `"no"` / `"ack"`, the chosen option, or the text you typed),
+or `{ responded: false, message_id, topic }`, with `reason: "timeout"` after a wait.
 
 ### `wait_for_message`: next message on a topic (blocks)
 
