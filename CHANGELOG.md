@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/applogico/blipr-mcp/compare/v1.0.0...v1.0.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* wait for answers on the topic stream instead of polling ([#76](https://github.com/applogico/blipr-mcp/issues/76)) ([52c4d6c](https://github.com/applogico/blipr-mcp/commit/52c4d6c688c751895da06b4a2c67d0f9404a2050))
+
 ## [1.0.0](https://github.com/applogico/blipr-mcp/compare/v0.7.1...v1.0.0) (2026-12-02)
 
 
