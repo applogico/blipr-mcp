@@ -178,6 +178,27 @@ describe("MCP server", () => {
     });
   });
 
+  it("ask without timeout_seconds keeps waiting until the answer arrives", async () => {
+    const reply = { event: "reply", topic: "demo", message_id: "abc123def456", value: "yes", replied_at: 1700000008 };
+    const frame = (f: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(f)}\n\n`);
+    installFetch(async (url, init) => {
+      if ((init.method ?? "GET") === "POST") return jsonRes({ id: "abc123def456", expected_reply: "binary", topic: "demo" });
+      if (!url.includes("/sse")) return jsonRes({ status: "pending" });
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(frame({ event: "open", replies: true }));
+          setTimeout(() => {
+            controller.enqueue(frame(reply));
+          }, 300);
+        },
+      });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    });
+    const client = await connect({ bliprUrl: "https://blipr.dev", defaultTopic: "demo" });
+    const res = await callTool(client, "ask", { message: "delete prod?" });
+    expect(jsonOf(res)).toMatchObject({ responded: true, value: "yes" });
+  });
+
   it("ask surfaces isError when the wait is refused", async () => {
     installFetch(async (_url, init) => {
       const method = init.method ?? "GET";

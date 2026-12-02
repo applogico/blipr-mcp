@@ -14,9 +14,6 @@ import {
 } from "./publish.js";
 import { waitForMessage, waitForReply } from "./subscribe.js";
 
-/** Default overall time to wait for a human reply before giving up. */
-const DEFAULT_REPLY_TIMEOUT_SECONDS = 120;
-
 /** `topic` input shared by every publishing tool. */
 const topicSchema = z
   .string()
@@ -210,8 +207,8 @@ export function createServer(cfg: BliprConfig): McpServer {
         `where the human types an answer of up to ${String(TEXT_REPLY_MAX_CHARS)} characters. ` +
         "Returns " +
         '{ responded: true, value, replied_at, message_id, topic }: `value` is "yes" or "no", the option the human tapped ' +
-        "exactly as you passed it (trimmed), or the text they typed (trimmed, single line). With no answer in time " +
-        'it returns { responded: false, reason: "timeout", message_id, topic }. After a timeout (or if your client ' +
+        "exactly as you passed it (trimmed), or the text they typed (trimmed, single line). Waits with no time limit " +
+        'unless `timeout_seconds` is set; when that runs out it returns { responded: false, reason: "timeout", message_id, topic }. After a timeout (or if your client ' +
         "cancels the call) the human may still answer; check_reply with the returned message_id picks it up.",
       inputSchema: toolInput({
         message: z.string().describe("The question to ask the human."),
@@ -236,7 +233,7 @@ export function createServer(cfg: BliprConfig): McpServer {
           .int()
           .positive()
           .optional()
-          .describe(`How long to block waiting for the answer before giving up. Defaults to ${DEFAULT_REPLY_TIMEOUT_SECONDS}s. Some MCP clients cancel a long tool call before this elapses.`),
+          .describe("Stop waiting after this many seconds. Omit to wait with no time limit. Some MCP clients cancel a long tool call."),
       }),
     },
     async ({ message, title, topic, priority, tags, markdown, options, open_question, timeout_seconds }, extra) => {
@@ -249,7 +246,7 @@ export function createServer(cfg: BliprConfig): McpServer {
         const outcome = await waitForReply(
           sent,
           id,
-          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS, signal: extra.signal },
+          { timeoutSeconds: timeout_seconds, signal: extra.signal },
           cfg
         );
         const result = replyResult(outcome, id, sent);
@@ -267,8 +264,8 @@ export function createServer(cfg: BliprConfig): McpServer {
       description:
         "Send a message with an Acknowledge button and BLOCK until the human taps it, then return. " +
         'Returns { responded: true, value: "ack", replied_at, message_id, topic }, or ' +
-        '{ responded: false, reason: "timeout", message_id, topic } if no one acks in ' +
-        "time. After a timeout or cancel, check_reply with the returned message_id picks up a later ack.",
+        '{ responded: false, reason: "timeout", message_id, topic } when `timeout_seconds` is set and runs out. ' +
+        "Waits with no time limit otherwise. After a timeout or cancel, check_reply with the returned message_id picks up a later ack.",
       inputSchema: toolInput({
         message: z.string().describe("The message body."),
         title: z.string().optional().describe("Short title, shown bold above the message."),
@@ -290,7 +287,7 @@ export function createServer(cfg: BliprConfig): McpServer {
           .int()
           .positive()
           .optional()
-          .describe(`How long to block waiting for the acknowledgement before giving up. Defaults to ${DEFAULT_REPLY_TIMEOUT_SECONDS}s. Some MCP clients cancel a long tool call early.`),
+          .describe("Stop waiting after this many seconds. Omit to wait with no time limit. Some MCP clients cancel a long tool call."),
       }),
     },
     async ({ message, title, topic, priority, tags, markdown, timeout_seconds }, extra) => {
@@ -302,7 +299,7 @@ export function createServer(cfg: BliprConfig): McpServer {
         const outcome = await waitForReply(
           sent,
           id,
-          { timeoutSeconds: timeout_seconds ?? DEFAULT_REPLY_TIMEOUT_SECONDS, signal: extra.signal },
+          { timeoutSeconds: timeout_seconds, signal: extra.signal },
           cfg
         );
         const result = replyResult(outcome, id, sent);

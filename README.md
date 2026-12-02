@@ -120,14 +120,15 @@ until you answer**, then return the answer.
 - `options`: 2 to 5 distinct choices. Makes it a multiple-choice question; omit for yes/no.
 - `open_question`: set to `true` to type the answer yourself, up to 120
   characters.
-- `timeout_seconds`: how long to wait for your answer (default `120`).
+- `timeout_seconds`: stop waiting after this many seconds. Omit to wait with
+  no time limit.
 
 Every kind of question is free on every plan; an answer counts toward your
 daily replies.
 
 Returns `{ responded: true, value, replied_at, message_id, topic }`. `value` is `"yes"` or
 `"no"`, the option you tapped exactly as sent, or the text you typed (one line
-of at most 120 characters). With no answer in time it returns
+of at most 120 characters). When `timeout_seconds` is set and runs out it returns
 `{ responded: false, reason: "timeout", message_id, topic }`. After a timeout
 (or if your MCP client cancels the call) you can still answer: `check_reply`
 with the returned `message_id` picks it up.
