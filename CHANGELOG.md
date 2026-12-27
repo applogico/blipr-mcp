@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.2](https://github.com/applogico/blipr-mcp/compare/v2.0.1...v2.0.2) (2026-12-27)
+
+
+### Bug Fixes
+
+* **deps:** bump @modelcontextprotocol/sdk ([#86](https://github.com/applogico/blipr-mcp/issues/86)) ([bbb33f8](https://github.com/applogico/blipr-mcp/commit/bbb33f87fea6d9ae02d668bc681d9c15d1529f65))
+* **deps:** bump hono from 4.13.18 to 4.13.28 ([#88](https://github.com/applogico/blipr-mcp/issues/88)) ([89ded4e](https://github.com/applogico/blipr-mcp/commit/89ded4e9c3a4afff6d925f7784827df8387589b3))
+
 ## [2.0.1](https://github.com/applogico/blipr-mcp/compare/v2.0.0...v2.0.1) (2026-12-02)
 
 
